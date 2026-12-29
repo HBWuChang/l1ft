@@ -1,0 +1,10 @@
+.dart_tool/
+build/
+.flutter-plugins*
+.idea/
+.vscode/
+.DS_Store
+.env*
+pubspec_overrides.yaml
+.wrangler/
+node_modules/
