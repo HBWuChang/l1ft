@@ -12,6 +12,7 @@
 - 超过 16 MiB 的批次需要浏览器支持 OPFS 同步读写且有足够的可用空间。
   移除接收记录或退出登录会清理对应的临时文件。意外关闭的页面可能遗留缓存，
   支持 Web Locks 的浏览器会在下次打开网页时尝试清理。
+- 顶部圆环每分钟更新，显示全站当天剩余请求数和运行时长中较低的比例。点击查看明细。
 - Material 3 跟随系统深浅色，优先使用可用的浏览器系统强调色，默认种子为 #CAE250。
 
 ## 构建
@@ -22,7 +23,7 @@
 ```sh
 flutter pub get
 dart analyze
-flutter test --platform chrome test/web_test.dart
+flutter test --platform chrome
 SUPABASE_ANON_KEY='<public anon or publishable key>' ./tool/build.sh
 ```
 

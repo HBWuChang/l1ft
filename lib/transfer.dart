@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web/web.dart' as web;
 import 'config.dart';
+import 'quota.dart';
 
 typedef Data = Map<String, dynamic>;
 const uuid = Uuid();
@@ -100,22 +101,17 @@ class TransferController extends ChangeNotifier {
   late String name;
   bool online = false, closed = false;
   RealtimeChannel? channel;
-  Timer? retry, quotaTimer;
+  Timer? retry;
   Job? job;
   String notice = '';
   int parallel = 16;
-  double? quota;
+
   bool refuse = false;
   TransferController(this.client) : uid = client.auth.currentUser!.id {
     name =
         web.window.localStorage.getItem('l1ft.name') ??
         '浏览器 · ${device.substring(0, 4)}';
     join();
-    refreshQuota();
-    quotaTimer = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => refreshQuota(),
-    );
   }
   Map<String, String> get headers {
     final session = client.auth.currentSession;
@@ -133,21 +129,12 @@ class TransferController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refreshQuota() async {
-    try {
-      final res = await http
-          .get(Uri.base.resolve('/quota'), headers: headers)
-          .timeout(const Duration(seconds: 10));
-      final data = jsonDecode(res.body);
-      final fraction = [
-        (data['requests'] as num) / (data['requestLimit'] as num),
-        (data['duration'] as num) / (data['durationLimit'] as num),
-      ].reduce((a, b) => a > b ? a : b);
-      quota = (1 - fraction).clamp(0.0, 1.0);
-      update();
-    } catch (_) {
-      /* Quota reporting must not interrupt transfers. */
-    }
+  Future<RelayQuota> loadQuota() async {
+    final response = await http
+        .get(Uri.base.resolve('/quota'), headers: headers)
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) throw StateError('Usage unavailable');
+    return RelayQuota.fromJson(jsonDecode(response.body) as Data);
   }
 
   Future<void> join() async {
@@ -463,7 +450,7 @@ class TransferController extends ChangeNotifier {
   @override
   void dispose() {
     closed = true;
-    quotaTimer?.cancel();
+
     retry?.cancel();
     if (job != null) cancel(job!);
     final c = channel;

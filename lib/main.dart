@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 import 'config.dart';
 import 'transfer.dart';
 import 'theme.dart';
+import 'quota.dart';
 
 const title = TextStyle(fontSize: 19, fontWeight: FontWeight.w600);
 const hint = TextStyle(fontSize: 14, height: 1.5);
@@ -684,6 +685,7 @@ class _HomeState extends State<Home> {
                     children: [
                       brand(context),
                       const Spacer(),
+                      QuotaRing(load: c.loadQuota),
                       IconButton(
                         tooltip: '设备设置',
                         onPressed: settings,
@@ -723,11 +725,6 @@ class _HomeState extends State<Home> {
                         style: TextStyle(color: colors.primary),
                       ),
                       Text(client.auth.currentUser?.email ?? '', style: hint),
-                      if (c.quota != null)
-                        Text(
-                          '今日中转额度剩余约 ${(c.quota! * 100).toStringAsFixed(1)}%',
-                          style: hint,
-                        ),
                     ],
                   ),
                   gap,
