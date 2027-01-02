@@ -6,6 +6,7 @@ import 'package:l1ft_core/l1ft_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
 import 'config.dart';
+import 'saved_login.dart';
 import 'transfer.dart';
 import 'transfer_progress_bar.dart';
 import 'theme.dart';
@@ -140,7 +141,10 @@ Widget brand(BuildContext context) {
 }
 
 class Login extends StatefulWidget {
-  const Login({super.key});
+  const Login({super.key, this.auth, this.store = const SavedLoginStore()});
+  final GoTrueClient? auth;
+  final SavedLoginStore store;
+
   @override
   State<Login> createState() => _LoginState();
 }
@@ -148,7 +152,39 @@ class Login extends StatefulWidget {
 class _LoginState extends State<Login> {
   final email = TextEditingController(), secret = TextEditingController();
   bool otp = false, sent = false, busy = false, visible = false;
+  bool remember = false, edited = false, hasSavedLogin = false;
+  String? filledEmail;
   String error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    restoreLogin();
+  }
+
+  Future<void> restoreLogin() async {
+    try {
+      final saved = await widget.store.read();
+      if (!mounted || saved == null) return;
+      setState(() {
+        hasSavedLogin = true;
+        if (edited ||
+            busy ||
+            otp ||
+            email.text.isNotEmpty ||
+            secret.text.isNotEmpty) {
+          return;
+        }
+        email.text = saved.email;
+        filledEmail = saved.email;
+        secret.text = saved.password;
+        remember = true;
+      });
+    } catch (_) {
+      if (mounted && !edited) setState(() => error = '无法读取本机登录信息，请手动登录');
+    }
+  }
+
   @override
   void dispose() {
     email.dispose();
@@ -163,23 +199,46 @@ class _LoginState extends State<Login> {
       setState(() => error = '请填写完整的登录信息');
       return;
     }
-    final auth = Supabase.instance.client.auth;
+    final auth = widget.auth ?? Supabase.instance.client.auth;
+    final store = widget.store;
+    final messenger = ScaffoldMessenger.of(context);
+    final input = secret.text;
+    final save = !otp && remember;
     setState(() {
       busy = true;
       error = '';
     });
     try {
-      if (!otp) {
-        await auth.signInWithPassword(email: address, password: secret.text);
-      } else if (!sent) {
+      if (otp && !sent) {
         await auth.signInWithOtp(email: address, shouldCreateUser: false);
         sent = true;
-      } else {
-        await auth.verifyOTP(
-          type: OtpType.email,
-          email: address,
-          token: secret.text.trim(),
-        );
+        return;
+      }
+      final result = otp
+          ? await auth.verifyOTP(
+              type: OtpType.email,
+              email: address,
+              token: input.trim(),
+            )
+          : await auth.signInWithPassword(email: address, password: input);
+      if (result.session == null) throw const AuthException('No session');
+      // The auth stream may have already replaced this form with Home.
+      try {
+        if (save) {
+          await store.save((email: address, password: input));
+        } else {
+          await store.clear();
+        }
+      } catch (_) {
+        if (messenger.mounted) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                save ? '登录成功，但无法在本机保存账号和密码' : '登录成功，但无法清除本机登录信息，请清除此网站的数据',
+              ),
+            ),
+          );
+        }
       }
     } on AuthException catch (e) {
       error = e.statusCode == '429'
@@ -219,6 +278,16 @@ class _LoginState extends State<Login> {
         const SizedBox(height: 32),
         TextField(
           controller: email,
+          onChanged: (value) {
+            edited = true;
+            if (filledEmail != null && filledEmail != value.trim()) {
+              secret.clear();
+              setState(() {
+                filledEmail = null;
+                remember = false;
+              });
+            }
+          },
           enabled: !busy && !sent,
           keyboardType: TextInputType.emailAddress,
           autofillHints: const [AutofillHints.email],
@@ -231,6 +300,7 @@ class _LoginState extends State<Login> {
         if (!otp || sent) ...[
           TextField(
             controller: secret,
+            onChanged: (_) => edited = true,
             enabled: !busy,
             obscureText: !otp && !visible,
             onSubmitted: (_) => submit(),
@@ -253,7 +323,30 @@ class _LoginState extends State<Login> {
                     ),
             ),
           ),
-          gap,
+          if (otp) gap,
+        ],
+        if (!otp) ...[
+          CheckboxListTile(
+            value: remember,
+            onChanged: busy
+                ? null
+                : (value) => setState(() {
+                    edited = true;
+                    remember = value ?? false;
+                  }),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('在此浏览器保存邮箱和密码'),
+            subtitle: Text(
+              !remember && hasSavedLogin
+                  ? '本次登录成功后将清除已保存的邮箱和密码'
+                  : '仅建议在个人设备上使用',
+            ),
+          ),
+          small,
+        ] else if (hasSavedLogin) ...[
+          const Text('验证码登录成功后将清除已保存的邮箱和密码', style: hint),
+          small,
         ],
         if (error.isNotEmpty) ...[
           Text(error, style: TextStyle(color: colors.error)),
@@ -275,6 +368,10 @@ class _LoginState extends State<Login> {
               ? null
               : () => setState(() {
                   otp = !otp;
+                  edited = true;
+                  visible = false;
+                  remember = false;
+                  filledEmail = null;
                   sent = false;
                   secret.clear();
                   error = '';
