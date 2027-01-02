@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
 import 'config.dart';
 import 'transfer.dart';
+import 'transfer_progress_bar.dart';
 import 'theme.dart';
 import 'quota.dart';
 
@@ -475,12 +476,14 @@ class _HomeState extends State<Home> {
         ),
       if (j.accepted) ...[
         gap,
-        LinearProgressIndicator(
-          value: j.bytes == 0 ? null : j.bytes / j.manifest.size,
+        TransferProgressBar(
+          bytes: j.bytes,
+          total: j.manifest.size,
+          ranges: j.ranges,
         ),
         small,
         Text(
-          '${j.index + 1}/${j.manifest.entries.length}   ${size(j.bytes)} / ${size(j.manifest.size)}   ·   ${size(j.rate)}/s',
+          '${j.index + 1}/${j.manifest.entries.length}   ${size(j.bytes ?? 0)} / ${size(j.manifest.size)}   ·   ${size(j.rate)}/s',
         ),
       ],
       gap,

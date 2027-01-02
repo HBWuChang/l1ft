@@ -1,13 +1,35 @@
 @TestOn('browser')
 library;
 
+import 'dart:js_interop';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:l1ft/main.dart';
 import 'package:l1ft/theme.dart';
 import 'package:l1ft/transfer.dart';
+import 'package:l1ft_core/l1ft_core.dart';
 
 void main() {
+  test('worker message preserves offsets beyond 4 GiB and the old header', () {
+    const offset = 0x100000000;
+    final manifest = TransferManifest('files', [
+      (name: 'a', size: offset),
+      (name: 'b', size: 7),
+    ]);
+    final job = Job('a', {}, manifest, 2);
+    expect(job.bytes, isNull);
+    job.updateProgress(
+      [7, 1, 99, offset, offset + 7].map((v) => v.toJS).toList().toJS,
+    );
+    expect(job.bytes, 7);
+    expect(job.index, 1);
+    expect(job.rate, 70);
+    expect(job.ranges, [(start: offset, endExclusive: offset + 7)]);
+    job.updateProgress([7.toJS, 1.toJS, 99.toJS].toJS);
+    expect(job.ranges, isNull);
+  });
+
   test('browser accent defaults and selection', () {
     expect(seedFromAccent(''), const Color(0xffcae250));
     expect(seedFromAccent('rgb(0, 117, 255)'), fallbackSeed);

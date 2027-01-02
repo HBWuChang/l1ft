@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import 'package:web/web.dart' as web;
 import 'config.dart';
 import 'quota.dart';
+import 'transfer_ranges.dart';
 
 typedef Data = Map<String, dynamic>;
 const uuid = Uuid();
@@ -82,8 +83,25 @@ class Job {
   Timer? timer;
   web.Worker? worker;
   Receipt? pending;
-  int bytes = 0, rate = 0, index = 0;
+  int? bytes;
+  int rate = 0, index = 0;
+  List<TransferRange>? ranges;
   String status = '等待对方确认';
+
+  void updateProgress(JSArray<JSNumber> message) {
+    final p = message.toDart;
+    final done = p[0].toDartInt;
+    bytes = done;
+    index = p[1].toDartInt;
+    rate = (done * 1000 / (p[2].toDartInt + 1)).round();
+    ranges = p.length == 3
+        ? null
+        : [
+            for (var i = 3; i < p.length; i += 2)
+              (start: p[i].toDartInt, endExclusive: p[i + 1].toDartInt),
+          ];
+  }
+
   Future<String> prepare() async {
     final local = await X25519().newKeyPair();
     pair = local;
@@ -388,11 +406,7 @@ class TransferController extends ChangeNotifier {
               j.status = j.sending ? '正在发送' : '正在接收';
               update();
             case 'progress':
-              final p = (value as JSArray<JSNumber>).toDart;
-              j.bytes = p[0].toDartInt;
-              j.index = p[1].toDartInt;
-              final ms = p[2].toDartInt;
-              j.rate = (j.bytes * 1000 / (ms + 1)).round();
+              j.updateProgress(value as JSArray<JSNumber>);
               update();
             case 'files':
             case 'text':

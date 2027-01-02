@@ -9,6 +9,8 @@ import 'package:cryptography/dart.dart';
 import 'package:l1ft_core/l1ft_core.dart';
 import 'package:web/web.dart' as web;
 
+import 'transfer_ranges.dart';
+
 @JS('self')
 external web.DedicatedWorkerGlobalScope get scope;
 
@@ -125,13 +127,28 @@ Future<void> run(JSObject msg) async {
   );
   final stage = Staging(m, field('folder'));
   final watch = Stopwatch()..start();
+  final total = m.size;
+  final ranges = m.isText || total == 0 ? null : TransferRangeTracker(m);
   var last = -100;
   engine = TransferEngine(session, m, (bytes, index) {
-    if (watch.elapsedMilliseconds - last >= 100 || bytes == m.size) {
-      last = watch.elapsedMilliseconds;
-      emit('progress', [bytes.toJS, index.toJS, last.toJS].toJS);
-    }
-  });
+    final now = watch.elapsedMilliseconds;
+    if (now - last < 100 && bytes != total) return;
+    last = now;
+    // Keep the original header, followed by merged [start, end) pairs.
+    emit(
+      'progress',
+      [
+        bytes.toJS,
+        index.toJS,
+        now.toJS,
+        if (ranges != null)
+          for (final r in ranges.snapshot(bytes)) ...[
+            r.start.toJS,
+            r.endExclusive.toJS,
+          ],
+      ].toJS,
+    );
+  }, onBlockCompleted: ranges?.add);
   try {
     if (inputs == null && !m.isText) await stage.open();
     await engine!.exchange(
